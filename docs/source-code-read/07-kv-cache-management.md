@@ -1,4 +1,4 @@
-# 第6章：KV Cache 管理
+# 第7章：KV Cache 管理
 
 > 一句话：KV Cache 管理是 vLLM 的核心创新（PagedAttention），本章覆盖 Block 分配/回收、前缀缓存的哈希匹配、LRU 淘汰、以及多层 KV Cache 类型支持。
 

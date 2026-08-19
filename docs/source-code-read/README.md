@@ -12,7 +12,7 @@
 
 ## 阅读路线总览
 
-本规划将 vLLM 源码分为 **15 章**，按依赖关系从底层到上层排列。前 6 章构成理解 vLLM 的最小必要知识，后续章节可按兴趣选读。
+本规划将 vLLM 源码分为 **16 章**，按依赖关系从底层到上层排列。前 7 章构成理解 vLLM 的最小必要知识，后续章节可按兴趣选读。
 
 ### 基础层（第 1-3 章）
 
@@ -22,62 +22,83 @@
 | [02](02-core-data-structures.md) | 02-core-data-structures.md | 核心数据结构 | SamplingParams、Request、Outputs 等贯穿整个推理流程的数据定义 |
 | [03](03-platform-and-plugins.md) | 03-platform-and-plugins.md | 平台抽象与插件 | Platform 接口如何屏蔽 CUDA/ROCm/CPU 差异，插件系统如何扩展 vLLM |
 
-### 引擎层（第 4-6 章）
+### 引擎层（第 4-7 章）
 
 | 章 | 文件 | 主题 | 一句话摘要 |
 |----|------|------|-----------|
 | [04](04-entrypoints.md) | 04-entrypoints.md | 入口与 API 层 | LLM 离线推理、OpenAI API Server、CLI 三大入口的请求接入流程 |
-| [05](05-engine-core.md) | 05-engine-core.md | Engine Core 调度核心 | V1 引擎核心的主循环：接收请求 → 调度 → 分发 → 返回结果 |
-| [06](06-kv-cache-management.md) | 06-kv-cache-management.md | KV Cache 管理 | Block 分配/回收、前缀缓存的哈希匹配、LRU 淘汰策略 |
+| [05](05-engine-core.md) | 05-engine-core.md | Engine Core 主循环 | V1 引擎核心的 busy loop：接收请求 → 调度 → 分发 → 返回结果 |
+| [06](06-scheduler.md) | 06-scheduler.md | **Scheduler 调度策略** | **continuous batching 的决策中心：RUNNING/WAITING 两阶段调度、token budget、chunked prefill、preemption** |
+| [07](07-kv-cache-management.md) | 07-kv-cache-management.md | KV Cache 管理 | Block 分配/回收、前缀缓存的哈希匹配、LRU 淘汰策略 |
 
-### 执行层（第 7-9 章）
-
-| 章 | 文件 | 主题 | 一句话摘要 |
-|----|------|------|-----------|
-| [07](07-executor-and-worker.md) | 07-executor-and-worker.md | Executor 与 Worker | 多进程/Ray 执行器如何管理 GPU Worker，Worker 的生命周期 |
-| [08](08-model-runner.md) | 08-model-runner.md | GPU Model Runner | 输入张量准备、模型前向执行、CUDAGraph 捕获与回放 |
-| [09](09-attention-backends.md) | 09-attention-backends.md | Attention 后端 | FlashAttention/FlashInfer/MLA 等注意力后端的选择与调度机制 |
-
-### 模型层（第 10-11 章）
+### 执行层（第 8-10 章）
 
 | 章 | 文件 | 主题 | 一句话摘要 |
 |----|------|------|-----------|
-| [10](10-model-layers.md) | 10-model-layers.md | 模型构建层 | Linear/Attention/RMSNorm 等基础层如何支持 TP 分片与量化 |
-| [11](11-compilation-and-ir.md) | 11-compilation-and-ir.md | 编译与 IR 系统 | torch.compile 集成、vLLM IR 中间表示、Fusion Pass 优化流水线 |
+| [08](08-executor-and-worker.md) | 08-executor-and-worker.md | Executor 与 Worker | 多进程/Ray 执行器如何管理 GPU Worker，Worker 的生命周期 |
+| [09](09-model-runner.md) | 09-model-runner.md | GPU Model Runner | 输入张量准备、模型前向执行、CUDAGraph 捕获与回放 |
+| [10](10-attention-backends.md) | 10-attention-backends.md | Attention 后端 | FlashAttention/FlashInfer/MLA 等注意力后端的选择与调度机制 |
 
-### 高级特性（第 12-15 章，按兴趣选读）
+### 模型层（第 11-12 章）
 
 | 章 | 文件 | 主题 | 一句话摘要 |
 |----|------|------|-----------|
-| [12](12-sampling-and-output.md) | 12-sampling-and-output.md | 采样与输出处理 | Sampler、Logprobs、Detokenizer、结构化输出约束 |
-| [13](13-speculative-decoding.md) | 13-speculative-decoding.md | 投机解码 | Draft 模型提议、验证采样、N-gram/Eagle/MTP 等多种策略 |
-| [14](14-multimodal.md) | 14-multimodal.md | 多模态支持 | 图片/视频/音频输入的处理流水线、Encoder Cache 管理 |
-| [15](15-distributed.md) | 15-distributed.md | 分布式推理 | TP/PP/DP 并行状态管理、KV 传输（disagg prefill）、DP Coordinator |
+| [11](11-model-layers.md) | 11-model-layers.md | 模型构建层 | Linear/Attention/RMSNorm 等基础层如何支持 TP 分片与量化 |
+| [12](12-compilation-and-ir.md) | 12-compilation-and-ir.md | 编译与 IR 系统 | torch.compile 集成、vLLM IR 中间表示、Fusion Pass 优化流水线 |
+
+### 高级特性（第 13-16 章，按兴趣选读）
+
+| 章 | 文件 | 主题 | 一句话摘要 |
+|----|------|------|-----------|
+| [13](13-sampling-and-output.md) | 13-sampling-and-output.md | 采样与输出处理 | Sampler、Logprobs、Detokenizer、结构化输出约束 |
+| [14](14-speculative-decoding.md) | 14-speculative-decoding.md | 投机解码 | Draft 模型提议、验证采样、N-gram/Eagle/MTP 等多种策略 |
+| [15](15-multimodal.md) | 15-multimodal.md | 多模态支持 | 图片/视频/音频输入的处理流水线、Encoder Cache 管理 |
+| [16](16-distributed.md) | 16-distributed.md | 分布式推理 | TP/PP/DP 并行状态管理、KV 传输（disagg prefill）、DP Coordinator |
 
 ## 阅读建议
 
 1. **先通读 `docs/design/arch_overview.md`** 建立架构全景，再按章节顺序进入源码
 2. **每章附带关键问题**，建议带着问题读，读完后在 `## 详细笔记` 区域记录发现
 3. **每章控制在 2000-5000 行代码**，一次阅读会话可完成一章
-4. **第 1-6 章是前置依赖**，建议按顺序阅读；第 7 章以后可按兴趣跳读
+4. **第 1-7 章是前置依赖**，建议按顺序阅读；第 8 章以后可按兴趣跳读
 5. 源码中的 `vllm/v1/` 是 V1 架构（当前主线），优先阅读
+6. **第 5 章与第 6 章紧密耦合**：第 5 章覆盖 EngineCore 主循环的骨架（busy loop → step → schedule → execute → update），第 6 章深入 `schedule()` 内部的调度策略细节
+
+## 章节依赖关系
+
+```
+01 配置 ──→ 02 数据结构 ──→ 04 入口
+  │                          ↓
+  └→ 03 平台 ──────────→ 05 Engine Core ──→ 06 Scheduler
+                              ↓                  ↓
+                          08 Executor ←── 07 KV Cache
+                              ↓
+                          09 Model Runner ──→ 10 Attention
+                              ↓
+                          11 模型层 ──→ 12 编译/IR
+                              ↓
+                    ┌── 13 采样 ──── 14 投机解码
+                    ├── 15 多模态
+                    └── 16 分布式
+```
 
 ## 官方文档对照
 
 | 章节 | 对应官方文档 |
 |------|-------------|
 | 第 1 章 | `docs/design/arch_overview.md`, `docs/design/huggingface_integration.md` |
-| 第 3 章 | `docs/design/plugin_system.md` |
+| 第 3 章 | `docs/design/plugin_system.md`（注：`check_and_update_config` 跨第 1 章与第 3 章） |
 | 第 4 章 | `docs/design/arch_overview.md` (Entrypoints) |
 | 第 5 章 | `docs/design/arch_overview.md` (V1 Process Architecture) |
-| 第 6 章 | `docs/design/prefix_caching.md` |
-| 第 8 章 | `docs/design/cuda_graphs.md`, `docs/design/model_runner_v2.md` |
-| 第 9 章 | `docs/design/attention_backends.md`, `docs/design/paged_attention.md` |
-| 第 10 章 | `docs/design/fused_moe_modular_kernel.md` |
-| 第 11 章 | `docs/design/torch_compile.md`, `docs/design/vllm_ir.md`, `docs/design/fusions.md` |
-| 第 13 章 | `docs/features/speculative_decoding/` |
-| 第 14 章 | `docs/design/mm_processing.md`, `docs/features/multimodal_inputs.md` |
-| 第 15 章 | `docs/design/multiprocessing.md`, `docs/features/disagg_prefill.md` |
+| 第 6 章 | `docs/design/arch_overview.md` (Scheduling)、`docs/configuration/optimization.md` (chunked prefill) |
+| 第 7 章 | `docs/design/prefix_caching.md` |
+| 第 9 章 | `docs/design/cuda_graphs.md`, `docs/design/model_runner_v2.md` |
+| 第 10 章 | `docs/design/attention_backends.md`, `docs/design/paged_attention.md` |
+| 第 11 章 | `docs/design/fused_moe_modular_kernel.md` |
+| 第 12 章 | `docs/design/torch_compile.md`, `docs/design/vllm_ir.md`, `docs/design/fusions.md` |
+| 第 14 章 | `docs/features/speculative_decoding/` |
+| 第 15 章 | `docs/design/mm_processing.md`, `docs/features/multimodal_inputs.md` |
+| 第 16 章 | `docs/design/multiprocessing.md`, `docs/features/disagg_prefill.md` |
 
 ## 使用说明
 
@@ -90,3 +111,4 @@
 | 日期 | Session ID | 进度说明 |
 |------|-----------|---------|
 | 2026-08-10 | `pending` | 初始规划，完成 15 章骨架 |
+| 2026-08-19 | `pending` | 根据第 3/5 章阅读反馈重新规划：新增第 6 章 Scheduler，原 6-15 章顺延为 7-16 章；处理涉及文件补充 |

@@ -273,7 +273,7 @@ def __getattr__(name: str):
         #    see the test failures).
         global _current_platform
         if _current_platform is None:
-            platform_cls_qualname = resolve_current_platform_cls_qualname()
+            platform_cls_qualname = resolve_current_platform_cls_qualname() # vllm.platforms.cuda.CudaPlatform
             _current_platform = resolve_obj_by_qualname(platform_cls_qualname)()
             global _init_trace
             _init_trace = "".join(traceback.format_stack())

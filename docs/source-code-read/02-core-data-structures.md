@@ -15,9 +15,7 @@
 ## 关键问题（带着这些问题读）
 
 1. 一个请求从 API 进入到 Engine Core 内部，经历了哪些数据结构的转换？（API protocol → inputs → Request → Outputs）
-2. SamplingParams 中哪些参数会影响调度决策（而非仅影响采样层）？
-3. V1 Request 与旧版 Sequence / SequenceGroup 有什么本质区别？为什么 V1 简化了这一层？
-4. RequestOutput 如何承载流式输出（streaming）的增量数据？
+2. stream=True 时，每步输出的 RequestOutput 里装的是什么？和 stream=False 有什么区别？
 
 ## 调用链概览
 
@@ -185,18 +183,71 @@ process_input_sockets poll 收到消息后分发：
 设计意图（:1088-1092）：独立线程做 ZMQ IO，释放 GIL，与 GPU 模型前向传播重叠执行。
 
 #### AsyncMPClient <---> EngineCoreProc
-注册阶段:
-- build_async_engine_client
-  #vllm/v1/engine/core_client.py:589
-  - AsyncMPClient:  绑定addresses.inputs[0]
-  - EngineCoreProc: launch_core_engines 传递 addresses，创建 local_engine_manager
-    - CoreEngineLaunch 关联 local_engine_manager 和addresses 
-    - wait_for_engine_startup
-- build_and_serve # POST API 注册
 
-请求阶段:
-- AsyncMPClient._send_input(ADD, request)  # core_client.py:1148 
-- EngineCoreProc.process_input_sockets poll循环接收到请求
+两端通过 `addresses.inputs[0]`（入站）和 `addresses.outputs[0]`（出站）两条 ZMQ 通道连接。
+
+**入站通道：addresses.inputs[0] 的传递链（注册阶段）**
+
+```
+core_client.py:588  addresses = get_engine_zmq_addresses(vllm_config)
+                      # 生成地址字符串，如 "ipc:///tmp/xxx"
+    ↓ 用 addresses.inputs[0] 创建发送端 socket
+:589  self.input_socket = make_zmq_socket(ctx, addresses.inputs[0], zmq.ROUTER, bind=True)
+        # ROUTER 类型 + bind=True：在这个地址上监听，等待 DEALER 来连接
+    ↓ bind 后回填实际地址（端口0时系统随机分配，bind 后才知道真实端口）
+:602  addresses.inputs[0] = self.input_socket.getsockopt(zmq.LAST_ENDPOINT).decode()
+        # getsockopt(LAST_ENDPOINT) 是 ZMQ 库方法，返回 bind 后的实际地址
+    ↓ addresses 传入 launch_core_engines
+:610  launch_core_engines(vllm_config, executor_class, log_stats, addresses)
+    ↓ 进入 utils.py，addresses 存入 launch 对象
+utils.py:1203  launch = CoreEngineLaunch(..., addresses, ...)
+                 # 纯数据容器，关联 addresses 和 engine_manager
+    ↓ yield 后执行 wait_for_engine_startup，子进程此时已通过 CoreEngineProcManager 启动
+    ↓ 子进程用 handshake_address（:1191 传入）连到握手通道，发来 HELLO
+    ↓ 前端收到 HELLO 后，把 addresses 通过握手通道发给子进程
+:1332  init_message = encode(EngineHandshakeMetadata(addresses=launch.addresses))
+:1348  handshake_socket.send_multipart((eng_identity, init_message))
+         # 这个 handshake_socket 是 ROUTER，bind 在 local_handshake_address 上 (:1182)
+         # local_handshake_address = handshake_address (:1179)，同一个地址
+    ↓ 找另一端：同一个 handshake_address 通过 CoreEngineProcManager(:1191) 传给子进程
+      → EngineCoreProc.__init__ 收到 handshake_address (:1015)
+      → _perform_handshake 用它创建 DEALER 并 connect (:1201-1208)
+    ↓ ── 跨进程：子进程的 handshake DEALER 在同一个 handshake_address 上 recv ──
+core.py:1255  init_bytes = handshake_socket.recv()
+                # recv 是 ZMQ 库方法，阻塞等待数据到达
+    ↓ 反序列化拿到 addresses
+:1256  init_message = decode(init_bytes, type=EngineHandshakeMetadata)
+:1265  return init_message.addresses
+         # 这个 addresses 和前端 :602 回填的是同一个值
+    ↓ return 返回到 _perform_handshake (:1210)，yield 给 _perform_handshakes (:1170)
+    ↓ 再 yield 给 EngineCoreProc.__init__ (:1046)
+:1046  with self._perform_handshakes(...) as addresses:
+    ↓ addresses.inputs 传给 daemon 线程
+:1097  process_input_sockets(addresses.inputs, ...)
+    ↓ 线程内用 addresses.inputs 中的地址创建接收端 socket
+:1657  make_zmq_socket(ctx, input_address, zmq.DEALER, identity=identity, bind=False)
+         # DEALER 类型 + bind=False：connect 到前端 ROUTER bind 的同一个地址
+         # input_address 就是 addresses.inputs[0]，和 core_client.py:589 bind 的是同一个地址
+```
+
+结论：`core_client.py:589 ROUTER(bind)` ←同一个 addresses.inputs[0]→ `core.py:1657 DEALER(connect)`
+
+**入站通道：请求阶段**
+
+```
+AsyncMPClient._send_input(ADD, request)            # core_client.py:1148
+    ↓ 序列化 + 发送
+:1116  message = (request_type.value, *self.encoder.encode(request))
+:1126  self.input_socket.send_multipart((engine,) + message)
+         # engine 是目标引擎的 identity，ROUTER 用它路由到对应 DEALER
+    ↓ ── 跨进程：同一个 addresses.inputs[0]，ROUTER send → DEALER recv ──
+core.py:1697  for input_socket, _ in poller.poll():
+:1699           type_frame, *data_frames = input_socket.recv_multipart(copy=False)
+    ↓ 按 EngineCoreRequestType 分发
+:1709  if request_type == EngineCoreRequestType.ADD:
+:1710      req = add_request_decoder.decode(data_frames)
+:1712      request = self.preprocess_add_request(req)
+```
 
 #### 三行格式（出站链：每步做什么 / 调用链 / 补充）
 
@@ -224,22 +275,6 @@ serving.py:209 engine_client.generate
     - await self._add_request(request, prompt_text, None, 0, queue) # 传递queue 注册赋值
   out = q.get_nowait() or await q.get()   # 取结果
 ```
-
-### 数据结构转换小结
-
-请求生命周期中出现的核心数据结构及其所在边界：
-
-| 数据结构 | 文件 | 所在边界 | 角色 |
-|----------|------|----------|------|
-| `CompletionRequest` | `entrypoints/openai/completion/protocol.py` | API server | Pydantic 模型，OpenAI 协议映射 |
-| `SamplingParams` | `sampling_params.py` | 全程携带 | 采样参数容器，msgspec.Struct |
-| `EngineInput` (TokensInput 等) | `inputs/engine.py` | API server → InputProcessor | TypedDict，已 tokenize 的引擎输入 |
-| `EngineCoreRequest` | `v1/engine/__init__.py` | 前端 → EngineCore | msgspec.Struct，跨进程序列化载体 |
-| `Request` | `v1/request.py` | EngineCore 内部 | 调度侧内部对象，含状态机和 KV cache 元数据 |
-| `EngineCoreOutput` | `v1/engine/__init__.py` | EngineCore → 前端 | msgspec.Struct，推理结果的序列化载体 |
-| `RequestState` | `v1/engine/output_processor.py` | 前端 OutputProcessor | 前端侧请求状态，含 detokenizer 和 logprobs |
-| `CompletionOutput` | `outputs.py` | 前端 | 单条补全结果（text + token_ids + logprobs） |
-| `RequestOutput` | `outputs.py` | 前端 → API server | 最终输出，包含 prompt 信息 + CompletionOutput 列表 |
 
 #### POST /v1/completions 初始化
 
@@ -275,6 +310,24 @@ run_server(args)                                           # api_server.py:751
 
 **关键点**：
 - 路由注册（`build_app`）和 Handler 实例化（`init_app_state`）是两条平行线，前者绑定 URL→函数，后者创建实际处理对象挂到 `app.state`
+
+
+### 数据结构转换小结
+
+请求生命周期中出现的核心数据结构及其所在边界：
+
+| 数据结构 | 文件 | 所在边界 | 角色 |
+|----------|------|----------|------|
+| `CompletionRequest` | `entrypoints/openai/completion/protocol.py` | API server | Pydantic 模型，OpenAI 协议映射 |
+| `SamplingParams` | `sampling_params.py` | 全程携带 | 采样参数容器，msgspec.Struct |
+| `EngineInput` (TokensInput 等) | `inputs/engine.py` | API server → InputProcessor | TypedDict，已 tokenize 的引擎输入 |
+| `EngineCoreRequest` | `v1/engine/__init__.py` | 前端 → EngineCore | msgspec.Struct，跨进程序列化载体 |
+| `Request` | `v1/request.py` | EngineCore 内部 | 调度侧内部对象，含状态机和 KV cache 元数据 |
+| `EngineCoreOutput` | `v1/engine/__init__.py` | EngineCore → 前端 | msgspec.Struct，推理结果的序列化载体 |
+| `RequestState` | `v1/engine/output_processor.py` | 前端 OutputProcessor | 前端侧请求状态，含 detokenizer 和 logprobs |
+| `CompletionOutput` | `outputs.py` | 前端 | 单条补全结果（text + token_ids + logprobs） |
+| `RequestOutput` | `outputs.py` | 前端 → API server | 最终输出，包含 prompt 信息 + CompletionOutput 列表 |
+
 
 ## 反馈给规划Agent
 

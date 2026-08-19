@@ -1,4 +1,4 @@
-# 第12章：采样与输出处理
+# 第13章：采样与输出处理
 
 > 一句话：Sampler 将模型 logits 转换为 token 选择，StructuredOutput 约束输出符合 JSON Schema 等格式，Detokenizer 将 token 序列增量还原为文本。
 

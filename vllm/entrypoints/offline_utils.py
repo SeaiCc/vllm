@@ -592,7 +592,7 @@ class OfflineInferenceMixin:
         total_in_toks = 0
         total_out_toks = 0
         while self.llm_engine.has_unfinished_requests():
-            step_outputs = self.llm_engine.step()
+            step_outputs = self.llm_engine.step()  # 实际推理
             for output in step_outputs:
                 assert isinstance(output, output_type)
                 if output.finished:

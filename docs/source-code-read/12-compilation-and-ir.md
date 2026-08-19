@@ -1,4 +1,4 @@
-# 第11章：编译与 IR 系统
+# 第12章：编译与 IR 系统
 
 > 一句话：vLLM 深度集成 torch.compile，通过自定义的 IR 中间表示将算子语义与实现分离，并在编译流水线中执行 Fusion Pass 优化，最终生成高效的 Triton/CUDA 内核。
 

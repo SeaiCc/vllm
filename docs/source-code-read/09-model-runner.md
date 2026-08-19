@@ -1,4 +1,4 @@
-# 第8章：GPU Model Runner
+# 第9章：GPU Model Runner
 
 > 一句话：GPUModelRunner 是模型前向执行的直接驱动者，负责将调度输出转换为 GPU 张量、管理 CUDAGraph 捕获/回放、以及协调 attention 元数据。
 

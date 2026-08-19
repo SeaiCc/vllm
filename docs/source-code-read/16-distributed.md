@@ -1,4 +1,4 @@
-# 第15章：分布式推理
+# 第16章：分布式推理
 
 > 一句话：vLLM 支持 TP/PP/DP 三种并行策略，通过 parallel_state 管理进程组通信，并支持 disaggregated prefill（KV Transfer）实现 prefill/decode 分离部署。
 

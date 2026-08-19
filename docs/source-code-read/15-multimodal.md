@@ -1,4 +1,4 @@
-# 第14章：多模态支持
+# 第15章：多模态支持
 
 > 一句话：vLLM 通过 MultiModalRegistry 和 BaseMultiModalProcessor 统一处理图片/视频/音频输入，将多模态数据转换为 placeholder tokens + encoder embeddings 注入推理流水线。
 

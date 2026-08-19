@@ -1,4 +1,4 @@
-# 第7章：Executor 与 Worker
+# 第8章：Executor 与 Worker
 
 > 一句话：Executor 负责管理 GPU Worker 进程的生命周期和通信，Worker 负责在单个 GPU 上加载模型和执行推理，两者构成 V1 的执行层。
 

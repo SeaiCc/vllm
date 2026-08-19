@@ -1237,7 +1237,7 @@ def wait_for_engine_startup(
     # 1. Engine processes
     if isinstance(launch.engine_manager, CoreEngineProcManager):
         for sentinel in launch.engine_manager.sentinels():
-            poller.register(sentinel, zmq.POLLIN)
+            poller.register(sentinel, zmq.POLLIN) # 监测子进程是否死亡
     # 2. DP Coordinator process, if present
     coord_process = launch.coordinator.proc if launch.coordinator else None
     if coord_process is not None:
